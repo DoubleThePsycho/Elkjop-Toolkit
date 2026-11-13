@@ -27,6 +27,12 @@ public class RealInstallExecutor : IInstallExecutor
     // empty/missing from config.json.
     private const int InstallLocationRequiredExitCode = unchecked((int)0x8A15005F);
 
+    // APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE. winget's own exit code for "upgrade was asked
+    // for, but nothing applicable was found" - i.e. whatever is installed already satisfies the
+    // request. Only checked when verb is "upgrade": the same code under "install" would mean
+    // something else entirely and must still fall through to the generic Failed path below.
+    private const int UpdateNotApplicableExitCode = unchecked((int)0x8A15002B);
+
     // Same generic Info/Warn/Error pass-through the rest of Support Tool already uses (see its own
     // remarks) - writes to the same Verbose.log InstallLogger's own entries land in (both resolve
     // to ToolkitLogger("Support Tool")), so this never creates a second log file. Logged line by
@@ -147,6 +153,14 @@ public class RealInstallExecutor : IInstallExecutor
                 // frozen at whatever the last parsed line happened to be.
                 itemProgress?.Report(100);
                 return new InstallResult { App = app, Status = InstallOutcome.Succeeded };
+            }
+
+            // Not a failure: winget correctly found nothing to do. Reached when a shared WingetId
+            // (see UpdateNotApplicableExitCode's own remarks) queues an architecture row for
+            // upgrade that, independently, already has nothing applicable.
+            if (verb == "upgrade" && process.ExitCode == UpdateNotApplicableExitCode)
+            {
+                return new InstallResult { App = app, Status = InstallOutcome.AlreadyUpToDate };
             }
 
             // Generic, not Battle.net-specific: any package whose manifest requires --location,

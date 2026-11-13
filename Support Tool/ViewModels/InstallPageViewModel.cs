@@ -69,6 +69,7 @@ public enum AppUpdateState
     Updating,
     Updated,
     Failed,
+    AlreadyUpToDate,
 }
 
 public sealed class AppUpdateRowViewModel : ViewModelBase
@@ -113,6 +114,7 @@ public sealed class AppUpdateRowViewModel : ViewModelBase
         AppUpdateState.Updating => "Updating...",
         AppUpdateState.Updated => "Updated",
         AppUpdateState.Failed => "Failed",
+        AppUpdateState.AlreadyUpToDate => "Already up to date",
         _ => "Pending...",
     };
 
@@ -1242,7 +1244,7 @@ public class InstallPageViewModel : ViewModelBase
             // one result per input item in the same order it received them, and two catalog rows
             // may legitimately share one WingetId (e.g. Java 8 x86/x64), which a WingetId-keyed
             // lookup could not disambiguate.
-            var succeeded = i < results.Count && results[i].Status == InstallOutcome.Succeeded;
+            var succeeded = i < results.Count && results[i].Status is InstallOutcome.Succeeded or InstallOutcome.AlreadyUpToDate;
 
             if (snapshot is not null)
             {
@@ -1277,11 +1279,13 @@ public class InstallPageViewModel : ViewModelBase
         }
 
         var succeededCount = results.Count(r => r.Status == InstallOutcome.Succeeded);
-        var failed = results.Where(r => r.Status != InstallOutcome.Succeeded).ToList();
+        var alreadyUpToDateCount = results.Count(r => r.Status == InstallOutcome.AlreadyUpToDate);
+        var failed = results.Where(r => r.Status != InstallOutcome.Succeeded && r.Status != InstallOutcome.AlreadyUpToDate).ToList();
 
+        var alreadyUpToDateSuffix = alreadyUpToDateCount > 0 ? $" · {alreadyUpToDateCount} already up to date" : "";
         CompletionSummaryText = failed.Count == 0
-            ? $"{succeededCount} application{(succeededCount == 1 ? "" : "s")} installed/updated."
-            : $"{succeededCount} installed/updated · {failed.Count} failed";
+            ? $"{succeededCount} application{(succeededCount == 1 ? "" : "s")} installed/updated.{alreadyUpToDateSuffix}"
+            : $"{succeededCount} installed/updated{alreadyUpToDateSuffix} · {failed.Count} failed";
         CompletionHasIssues = failed.Count > 0;
         CompletionFailureDetails = failed
             .Select(r => $"{r.App.Name} — {r.ErrorMessage ?? "Unknown error"}")
@@ -1480,19 +1484,25 @@ public class InstallPageViewModel : ViewModelBase
         // the same order it received them.
         for (var i = 0; i < rows.Count && i < results.Count; i++)
         {
-            var succeeded = results[i].Status == InstallOutcome.Succeeded;
-            rows[i].State = succeeded ? AppUpdateState.Updated : AppUpdateState.Failed;
-            rows[i].PercentComplete = succeeded ? 100 : null;
+            rows[i].State = results[i].Status switch
+            {
+                InstallOutcome.Succeeded => AppUpdateState.Updated,
+                InstallOutcome.AlreadyUpToDate => AppUpdateState.AlreadyUpToDate,
+                _ => AppUpdateState.Failed,
+            };
+            rows[i].PercentComplete = rows[i].State is AppUpdateState.Updated or AppUpdateState.AlreadyUpToDate ? 100 : null;
         }
 
         IsUpdatingApps = false;
 
         var succeededCount = results.Count(r => r.Status == InstallOutcome.Succeeded);
-        var failedCount = results.Count - succeededCount;
+        var alreadyUpToDateCount = results.Count(r => r.Status == InstallOutcome.AlreadyUpToDate);
+        var failedCount = results.Count - succeededCount - alreadyUpToDateCount;
 
+        var alreadyUpToDateSuffix = alreadyUpToDateCount > 0 ? $" · {alreadyUpToDateCount} already up to date" : "";
         UpdateCompletionSummaryText = failedCount == 0
-            ? $"{succeededCount} application{(succeededCount == 1 ? "" : "s")} updated."
-            : $"{succeededCount} updated · {failedCount} failed";
+            ? $"{succeededCount} application{(succeededCount == 1 ? "" : "s")} updated.{alreadyUpToDateSuffix}"
+            : $"{succeededCount} updated{alreadyUpToDateSuffix} · {failedCount} failed";
         UpdateCompletionHasIssues = failedCount > 0;
 
         // Updated rows are done; failed ones stay in the list exactly as they are (still showing

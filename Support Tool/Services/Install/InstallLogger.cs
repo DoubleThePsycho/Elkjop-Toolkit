@@ -34,6 +34,7 @@ public class InstallLogger
             InstallOutcome.Succeeded  => "Success",
             InstallOutcome.Failed     => $"Failed — {result.ErrorMessage ?? "unknown error"}",
             InstallOutcome.Cancelled  => "Cancelled by user",
+            InstallOutcome.AlreadyUpToDate => "Already up to date — nothing to do",
             _                         => result.Status.ToString()
         };
 
