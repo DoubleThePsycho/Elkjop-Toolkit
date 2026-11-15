@@ -601,6 +601,25 @@
                     </StackPanel>
                 </Border>
 
+                <!-- TODO.md single-browser default-association assistant - a one-click shortcut
+                     to Settings, never an automatic configuration (see
+                     InstallPageViewModel.PendingDefaultBrowser/BrowserDefaultAssociationService's
+                     own remarks on why that isn't implemented). Inline, non-modal, matching the
+                     completion banner above rather than a popup. -->
+                <Border CornerRadius="6" Padding="12,8" Margin="0,0,0,10"
+                        Background="{StaticResource SuccessBackgroundBrush}"
+                        Visibility="{Binding HasPendingDefaultBrowser, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0"
+                                   Foreground="{StaticResource TextPrimaryBrush}">
+                            <Run Text="{Binding PendingDefaultBrowser.Name, Mode=OneWay}" FontWeight="SemiBold"/>
+                            <Run Text="was the only browser installed in this batch."/>
+                        </TextBlock>
+                        <Button Content="Open Default Apps" Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenDefaultAppsCommand}"/>
+                    </StackPanel>
+                </Border>
+
                 <Grid>
                     <!-- Real determinate progress - CompletedItems/TotalItems is an honest known
                          numerator/denominator (the selected count never changes mid-batch), not an

@@ -245,6 +245,19 @@ public partial class App : Application
 
     private static async Task RunFirstDesktopActionsAsync(SessionService sessionService, Logger logger)
     {
+        // One-time per-user registry defaults (TODO.md) for the newly-created Setup-workflow
+        // account - never allowed to prevent reaching StartMenuDismisser or persisting
+        // FirstDesktopActionsCompleted below, however either one fails.
+        try
+        {
+            LocationConsentService.DenyIfUnset(logger);
+            TaskbarCleanupService.Apply(logger);
+        }
+        catch (Exception ex)
+        {
+            logger.Error($"First-desktop registry defaults failed: {ex.Message}");
+        }
+
         // Identical window to Setup Agent's own original call - not re-tuned as part of this
         // port.
         await StartMenuDismisser.WatchAndDismissAsync(TimeSpan.FromSeconds(60), logger);

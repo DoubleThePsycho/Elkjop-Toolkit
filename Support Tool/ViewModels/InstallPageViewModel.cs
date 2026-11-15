@@ -144,6 +144,7 @@ public class InstallPageViewModel : ViewModelBase
     private string? _completionSummaryText;
     private bool _completionHasIssues;
     private IReadOnlyList<string> _completionFailureDetails = [];
+    private InstallableApp? _pendingDefaultBrowser;
     private BrowserOption? _selectedBrowser;
 
     // Capped scrolling detail log for the "Preparing WinGet" panel - real streamed output from
@@ -243,6 +244,7 @@ public class InstallPageViewModel : ViewModelBase
         ViewState = viewState;
 
         InstallCommand = new AsyncRelayCommand(InstallAsync, () => SelectedCount > 0);
+        OpenDefaultAppsCommand = new RelayCommand(OpenDefaultApps);
         RetryCommand = new AsyncRelayCommand(LoadAsync);
         ApplyStandardCommand = new AsyncRelayCommand(() => ApplyPresetAsync("SA Standard"));
         ApplyGamingCommand = new AsyncRelayCommand(() => ApplyPresetAsync("SA Gaming"));
@@ -256,6 +258,7 @@ public class InstallPageViewModel : ViewModelBase
     public SharedViewState ViewState { get; }
     public ObservableCollection<InstallCategoryViewModel> Categories { get; } = new();
     public AsyncRelayCommand InstallCommand { get; }
+    public RelayCommand OpenDefaultAppsCommand { get; }
     public AsyncRelayCommand RetryCommand { get; }
 
     // ---- Update tab public surface ----
@@ -647,6 +650,26 @@ public class InstallPageViewModel : ViewModelBase
         get => _completionFailureDetails;
         private set => SetProperty(ref _completionFailureDetails, value);
     }
+
+    // TODO.md: single-browser default-association assistant. Set only when the last batch
+    // installed exactly one "Browsers"-category app and it succeeded (see
+    // BrowserDefaultAssociationService.TryGetUnambiguousBrowser) - null otherwise, which hides
+    // the inline banner. This drives ONLY a one-click shortcut to Settings; nothing in this
+    // ViewModel (or anywhere else yet) configures the association itself - see
+    // BrowserDefaultAssociationService's own remarks on why that's deliberately not implemented.
+    public InstallableApp? PendingDefaultBrowser
+    {
+        get => _pendingDefaultBrowser;
+        private set
+        {
+            if (SetProperty(ref _pendingDefaultBrowser, value))
+            {
+                OnPropertyChanged(nameof(HasPendingDefaultBrowser));
+            }
+        }
+    }
+
+    public bool HasPendingDefaultBrowser => PendingDefaultBrowser is not null;
 
     private void AppendPrerequisiteDetailLine(string line)
     {
@@ -1202,6 +1225,33 @@ public class InstallPageViewModel : ViewModelBase
 
         // Inline, non-modal completion state - no "Install Complete" popup.
         SetCompletionSummary(results);
+
+        // TODO.md single-browser default-association assistant - detection only, see
+        // BrowserDefaultAssociationService's own remarks. Same "Browsers" category lookup
+        // LoadProfileDataAsync already uses, just against Categories (this ViewModel's own
+        // collection) instead of the raw catalog list that method works from.
+        var browsersCategory = Categories.FirstOrDefault(c => c.Name.Equals("Browsers", StringComparison.OrdinalIgnoreCase));
+        PendingDefaultBrowser = browsersCategory is null
+            ? null
+            : BrowserDefaultAssociationService.TryGetUnambiguousBrowser(browsersCategory.Items.ToList(), selected, results);
+    }
+
+    // Opens Windows' own Default Apps settings page - never configures anything itself. See
+    // PendingDefaultBrowser/BrowserDefaultAssociationService's own remarks on why automatic
+    // configuration isn't implemented.
+    private void OpenDefaultApps()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:defaultapps")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn($"Failed to open ms-settings:defaultapps: {ex.Message}");
+        }
     }
 
     private async Task RefreshParticipantsAfterBatchAsync(List<InstallableAppViewModel> participants, List<InstallResult> results)
@@ -1297,6 +1347,7 @@ public class InstallPageViewModel : ViewModelBase
         CompletionSummaryText = null;
         CompletionHasIssues = false;
         CompletionFailureDetails = [];
+        PendingDefaultBrowser = null;
     }
 
     // ================================================================================
