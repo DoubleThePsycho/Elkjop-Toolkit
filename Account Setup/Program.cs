@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Windows;
 using System.Xml.Linq;
 using Account_Setup.Models;
@@ -133,6 +134,18 @@ internal static class Program
             {
                 throw new FileNotFoundException($"Sysprep was not found at '{sysprepPath}'.");
             }
+
+            // Confirmed via a real HP laptop's own Panther\UnattendGC\setupact.log: at the
+            // oobeSystem pass, Windows found usable answer files at BOTH
+            // %WINDIR%\Panther\Unattend\unattend.xml (checked first) and
+            // %WINDIR%\Panther\unattend.xml (checked second - this is where Sysprep's own
+            // /unattend: argument below lands its copy), and ran the FIRST one. HP's factory
+            // image already had its own OOBE answer file sitting at that higher-priority
+            // subfolder path (OEM first-boot provisioning - HP's own PostOOBEM.CMD chain), which
+            // silently won every time, regardless of our own unattend content - OOBE fell back
+            // to the full interactive flow with no account ever created. Writing our own content
+            // directly to that same higher-priority path makes ours win instead.
+            WriteHighPriorityUnattendFile(unattendContent, logger);
 
             logger.Info($"Starting Sysprep with /oobe /reboot /quiet /unattend:{RuntimeStaging.UnattendPath}");
 
@@ -274,6 +287,31 @@ internal static class Program
         window.Top = workArea.Top + Gap;
     }
 #endif
+
+    // Overwrites whatever OEM answer file an HP (or other OEM) factory image left at this path -
+    // deliberate, not a side effect to guard against. See the call site's own remarks: this is
+    // the higher-priority location Windows' oobeSystem pass actually searches first, and an OEM
+    // file sitting there otherwise wins over anything Sysprep's own /unattend: argument stages
+    // into the Panther root. Logged and swallowed on failure, never thrown: losing this
+    // defensive copy still leaves the normal /unattend: staging in place as a fallback (it just
+    // won't win against an OEM file at this path), so it must never abort Account Setup the way
+    // a genuine Runtime-staging failure does.
+    private static void WriteHighPriorityUnattendFile(string unattendContent, Logger logger)
+    {
+        var pantherUnattendDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Panther", "Unattend");
+        var pantherUnattendPath = Path.Combine(pantherUnattendDir, "unattend.xml");
+
+        try
+        {
+            Directory.CreateDirectory(pantherUnattendDir);
+            File.WriteAllText(pantherUnattendPath, unattendContent, new UTF8Encoding(true));
+            logger.Info($"Wrote answer file to the higher-priority OOBE search location: '{pantherUnattendPath}'.");
+        }
+        catch (Exception ex)
+        {
+            logger.Warn($"Could not write the higher-priority OOBE answer file at '{pantherUnattendPath}': {ex.Message}");
+        }
+    }
 
     private static bool HasFlag(string[] args, params string[] names)
     {
